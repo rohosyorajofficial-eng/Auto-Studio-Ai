@@ -272,7 +272,7 @@ export const AILabsPanel: React.FC<{
             className="mt-2.5 w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Load Sample: মেরি সেলেস্ট (Rohosyoraj)
+            Load Islamic Story: ইউসুফ (আ.) (Rohosyoraj)
           </button>
         )}
       </div>

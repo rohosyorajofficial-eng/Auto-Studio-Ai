@@ -218,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isDrawerOnly = !QUICK_TABS.some((t) => t.id === activeSection);
 
   return (
-    <aside className="w-full md:w-[360px] lg:w-[400px] border-r border-zinc-800 bg-zinc-950 flex flex-col shrink-0 overflow-hidden">
+    <aside className="w-full lg:w-[320px] xl:w-[350px] border-r border-zinc-800 bg-[#101216] flex flex-col shrink-0 overflow-hidden">
       {/* 6 Quick Tabs */}
       <nav className="grid grid-cols-6 border-b border-zinc-800 bg-zinc-950 px-1 pt-1 shrink-0">
         {QUICK_TABS.map((tab) => (

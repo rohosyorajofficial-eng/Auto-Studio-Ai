@@ -3,6 +3,7 @@ import { StudioHeader } from "./components/StudioHeader";
 import { Sidebar } from "./components/Sidebar";
 import { PlayerView } from "./components/PlayerView";
 import { Timeline } from "./components/Timeline";
+import { SceneInspector } from "./components/SceneInspector";
 import { NavDrawer } from "./components/NavDrawer";
 import { CostComparisonModal } from "./components/CostComparisonModal";
 import { ExportModal } from "./components/ExportModal";
@@ -32,7 +33,10 @@ import {
   saveBrandKit,
 } from "./services/brandKit";
 import { createNewProjectTemplate } from "./services/projectLibrary";
-import { ROHOSYORAJ_SAMPLE_PROJECT } from "./services/sampleProject";
+import {
+  ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT,
+  ROHOSYORAJ_SAMPLE_PROJECT,
+} from "./services/sampleProject";
 import { VideoExporter } from "./services/videoExporter";
 import {
   getRecommendedVoiceProfile,
@@ -163,17 +167,17 @@ const DEFAULT_PROJECT: VideoProject = {
 const DRAFT_STORAGE_KEY = "autostudio_project_draft_v1";
 
 function loadSavedProject(): VideoProject {
-  if (typeof window === "undefined") return ROHOSYORAJ_SAMPLE_PROJECT;
+  if (typeof window === "undefined") return ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT;
   try {
     const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-    if (!raw) return ROHOSYORAJ_SAMPLE_PROJECT;
+    if (!raw) return ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT;
     const parsed = JSON.parse(raw) as VideoProject;
     if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
-      return ROHOSYORAJ_SAMPLE_PROJECT;
+      return ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT;
     }
-    return { ...ROHOSYORAJ_SAMPLE_PROJECT, ...parsed };
+    return { ...ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT, ...parsed };
   } catch {
-    return ROHOSYORAJ_SAMPLE_PROJECT;
+    return ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT;
   }
 }
 
@@ -257,6 +261,7 @@ export default function App() {
     statusMessage: "Ready to render",
     downloadUrl: null,
     videoBlob: null,
+    warnings: [],
   });
 
   const exporterRef = useRef<VideoExporter | null>(null);
@@ -1020,9 +1025,9 @@ export default function App() {
   const handleLoadSample = useCallback(() => {
     setIsPlaying(false);
     setProject({
-      ...ROHOSYORAJ_SAMPLE_PROJECT,
-      id: `rohosyoraj-sample-${Date.now()}`,
-      scenes: ROHOSYORAJ_SAMPLE_PROJECT.scenes.map((sc) => ({ ...sc })),
+      ...ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT,
+      id: `islamic-yusuf-sample-${Date.now()}`,
+      scenes: ISLAMIC_YUSUF_PATIENCE_SAMPLE_PROJECT.scenes.map((sc) => ({ ...sc })),
     });
     setCurrentTime(0);
     setSelectedSceneIndex(0);
@@ -1041,6 +1046,7 @@ export default function App() {
       statusMessage: "Initializing canvas compositor & audio synthesizer...",
       downloadUrl: null,
       videoBlob: null,
+      warnings: [],
     });
 
     try {
@@ -1067,6 +1073,7 @@ export default function App() {
         statusMessage: "Export Complete! Ready for download.",
         downloadUrl: result.url,
         videoBlob: result.blob,
+        warnings: result.warnings,
       });
     } catch (err) {
       console.error("Export error:", err);
@@ -1136,7 +1143,7 @@ export default function App() {
       />
 
       {/* Main Studio Center Workspace */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
         {/* Left Control Sidebar */}
         <Sidebar
           project={project}
@@ -1185,6 +1192,14 @@ export default function App() {
           watermarkEnabled={studioSettings.watermarkEnabled}
           watermarkText={studioSettings.watermarkText}
           brandKit={brandKit}
+        />
+
+        <SceneInspector
+          scene={project.scenes[selectedSceneIndex]}
+          selectedSceneIndex={selectedSceneIndex}
+          sceneCount={project.scenes.length}
+          onSelectScene={setSelectedSceneIndex}
+          onUpdateScene={handleUpdateScene}
         />
       </div>
 

@@ -1,4 +1,5 @@
 import express from "express";
+import { chmod, readFile, rename, writeFile } from "node:fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
@@ -15,31 +16,30 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 app.use(express.json({ limit: "15mb" }));
 
 // Initialize GoogleGenAI client
-const apiKey = process.env.GEMINI_API_KEY;
+let apiKey = process.env.GEMINI_API_KEY || "";
 let ai: GoogleGenAI | null = null;
 // Audio TTS requires v1beta (@google/genai 3.0+ defaults to v1).
 let audioAi: GoogleGenAI | null = null;
 
-if (apiKey) {
-  ai = new GoogleGenAI({
-    apiKey: apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
+const configureGemini = (key: string) => {
+  apiKey = key;
+  process.env.GEMINI_API_KEY = key;
+  ai = key
+    ? new GoogleGenAI({
+        apiKey: key,
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+      })
+    : null;
+  audioAi = key
+    ? new GoogleGenAI({
+        apiKey: key,
+        apiVersion: "v1beta",
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+      })
+    : null;
+};
 
-  audioAi = new GoogleGenAI({
-    apiKey: apiKey,
-    apiVersion: "v1beta",
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
-}
+configureGemini(apiKey);
 
 // Simple per-IP rate limit so a public URL cannot drain your Gemini / stock API quota.
 app.set("trust proxy", 1);
@@ -459,6 +459,78 @@ app.get("/api/health", (_req, res) => {
     hasPixabay: Boolean(pixabayApiKey),
     timestamp: new Date().toISOString(),
   });
+});
+
+const isLocalManagementRequest = (req: express.Request) => {
+  if (req.headers["x-forwarded-for"] || req.headers.forwarded) return false;
+  const remoteAddress = req.socket.remoteAddress?.replace(/^::ffff:/, "");
+  return remoteAddress === "127.0.0.1" || remoteAddress === "::1";
+};
+
+const envFilePath = path.join(__dirname, ".env");
+
+app.put("/api/settings/gemini-key", async (req, res) => {
+  if (!isLocalManagementRequest(req)) {
+    return res.status(403).json({ success: false, error: "API key settings are available only from this machine." });
+  }
+  const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+  if (!key || key.length > 2048 || /[\r\n\0]/.test(key)) {
+    return res.status(400).json({ success: false, error: "Enter a valid Gemini API key." });
+  }
+
+  try {
+    let envContents = "";
+    try {
+      envContents = await readFile(envFilePath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+
+    const updatedLines = envContents
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*(?:export\s+)?GEMINI_API_KEY\s*=/.test(line));
+    while (updatedLines.length && updatedLines[updatedLines.length - 1] === "") updatedLines.pop();
+    updatedLines.push(`GEMINI_API_KEY=${JSON.stringify(key)}`);
+    const tempPath = `${envFilePath}.tmp`;
+    await writeFile(tempPath, `${updatedLines.join("\n")}\n`, { mode: 0o600 });
+    await chmod(tempPath, 0o600);
+    await rename(tempPath, envFilePath);
+    configureGemini(key);
+    return res.json({ success: true, hasApiKey: true });
+  } catch (error) {
+    console.error("Could not save Gemini API key:", error);
+    return res.status(500).json({ success: false, error: "Could not securely save the API key." });
+  }
+});
+
+app.delete("/api/settings/gemini-key", async (req, res) => {
+  if (!isLocalManagementRequest(req)) {
+    return res.status(403).json({ success: false, error: "API key settings are available only from this machine." });
+  }
+
+  try {
+    let envContents = "";
+    try {
+      envContents = await readFile(envFilePath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+
+    const updatedLines = envContents
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*(?:export\s+)?GEMINI_API_KEY\s*=/.test(line));
+    while (updatedLines.length && updatedLines[updatedLines.length - 1] === "") updatedLines.pop();
+    const tempPath = `${envFilePath}.tmp`;
+    await writeFile(tempPath, updatedLines.length ? `${updatedLines.join("\n")}\n` : "", { mode: 0o600 });
+    await chmod(tempPath, 0o600);
+    await rename(tempPath, envFilePath);
+    configureGemini("");
+    delete process.env.GEMINI_API_KEY;
+    return res.json({ success: true, hasApiKey: false });
+  } catch (error) {
+    console.error("Could not remove Gemini API key:", error);
+    return res.status(500).json({ success: false, error: "Could not remove the API key." });
+  }
 });
 
 // API: Auto Stock Video / Photo Search (Pexels / Pixabay server-side proxy)
@@ -1037,6 +1109,71 @@ function synthesizeCreativeFallback(
 }
 
 // API: Free-tier AI Script Writer (gemini-helium via Interactions API)
+function buildOfflineScript(topic: string, isBangla: boolean): string {
+  if (isBangla) {
+    return [
+      `${topic} নিয়ে আজকের গল্পে আমরা একটি গুরুত্বপূর্ণ প্রশ্নের মুখোমুখি হই।`,
+      "শুরুতে পরিস্থিতি সহজ মনে হলেও, একটি কঠিন সিদ্ধান্ত সবকিছু বদলে দিতে পারে।",
+      "ধৈর্য ধরে সত্য ও সঠিক পথ বেছে নেওয়াই এই গল্পের মূল শিক্ষা।",
+      "শেষ পর্যন্ত অভিজ্ঞতা আমাদের মনে করিয়ে দেয়—আশা হারালে চলবে না, ভালো সিদ্ধান্তের মূল্য আছে।",
+      "আপনার জীবনে এই শিক্ষাটি কীভাবে কাজে লাগবে? ভাবুন, আর মতামত জানান।",
+    ].join(" ");
+  }
+
+  return [
+    `Today, we look at ${topic} through one important question.`,
+    "At first, the situation may seem simple, but one difficult choice can change everything.",
+    "Patience and choosing what is right are the central lessons of this story.",
+    "The experience reminds us not to lose hope and that thoughtful decisions matter.",
+    "How could this lesson apply to your life? Think about it and share your view.",
+  ].join(" ");
+}
+
+function buildOfflineSeo(
+  title: string,
+  script: string,
+  category: string,
+  isBangla: boolean
+) {
+  const cleanTitle = String(title || "").trim();
+  const firstLine = String(script || "")
+    .split(/(?<=[।.!?])\s+/)[0]
+    ?.trim();
+  const baseTitle = cleanTitle || firstLine || (isBangla ? "আজকের গল্প" : "Today's Story");
+  const categoryTag = String(category || "")
+    .normalize("NFKD")
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+  const hashtags = isBangla
+    ? ["#বাংলাগল্প", "#শিক্ষণীয়গল্প", "#BanglaShorts", "#Shorts", ...(categoryTag ? [`#${categoryTag}`] : [])]
+    : ["#Story", "#LifeLessons", "#Shorts", ...(categoryTag ? [`#${categoryTag}`] : [])];
+
+  return {
+    titles: [
+      baseTitle,
+      isBangla ? `${baseTitle} থেকে কী শিখব?` : `What Can We Learn from ${baseTitle}?`,
+      isBangla ? `${baseTitle}—একটি শিক্ষণীয় গল্প` : `${baseTitle}: A Short Story`,
+      isBangla ? `এই গল্পের শিক্ষা জানেন?` : `The Lesson Behind This Story`,
+      isBangla ? `শেষটা বদলে দেবে আপনার ভাবনা` : `A Story That May Change Your Perspective`,
+    ],
+    description: String(script || baseTitle).slice(0, 1200),
+    hashtags,
+    hookScore: 50,
+    hookTip: isBangla
+      ? "শুরুতেই গল্পের মূল প্রশ্ন বা দ্বন্দ্বটি স্পষ্ট করে বলুন।"
+      : "Open with the story's central question or conflict.",
+  };
+}
+
+function canUseOfflineFallback(error: any): boolean {
+  return (
+    error?.status === 429 ||
+    error?.status === 503 ||
+    /quota|rate.?limit|overloaded|temporarily unavailable/i.test(
+      String(error?.message || "")
+    )
+  );
+}
+
 app.post("/api/gemini/write-script", async (req, res) => {
   const { topic = "", durationSec = 30, language = "en", tone = "Engaging & Cinematic" } = req.body ?? {};
   const cleanTopic = String(topic).trim();
@@ -1046,9 +1183,11 @@ app.post("/api/gemini/write-script", async (req, res) => {
   const isBangla = language === "bn" || hasBanglaScript(cleanTopic);
 
   if (!ai) {
-    return res.status(503).json({
-      success: false,
-      error: "GEMINI_API_KEY is not configured on the server. Check Settings > Secrets.",
+    return res.json({
+      success: true,
+      source: "offline-fallback",
+      script: buildOfflineScript(cleanTopic, isBangla),
+      language: isBangla ? "bn" : "en",
     });
   }
 
@@ -1068,9 +1207,18 @@ app.post("/api/gemini/write-script", async (req, res) => {
     if (!script) {
       return res.status(502).json({ success: false, error: "AI returned an empty script." });
     }
-    return res.json({ success: true, script, language: isBangla ? "bn" : "en" });
+    return res.json({ success: true, source: "gemini", script, language: isBangla ? "bn" : "en" });
   } catch (error: any) {
     console.error("Script writer error:", error);
+    if (canUseOfflineFallback(error)) {
+      return res.json({
+        success: true,
+        source: "offline-fallback",
+        script: buildOfflineScript(cleanTopic, isBangla),
+        language: isBangla ? "bn" : "en",
+        warning: "Gemini quota/service unavailable; used the local offline script template.",
+      });
+    }
     return res.status(error?.status === 429 ? 429 : 500).json({
       success: false,
       error: error?.message || "Failed to generate script.",
@@ -1505,9 +1653,10 @@ app.post("/api/gemini/generate-seo", async (req, res) => {
   const isBangla = language === "bn" || hasBanglaScript(`${title} ${script}`);
 
   if (!ai) {
-    return res.status(503).json({
-      success: false,
-      error: "GEMINI_API_KEY is not configured on the server. Check Settings > Secrets.",
+    return res.json({
+      success: true,
+      source: "offline-fallback",
+      seo: buildOfflineSeo(title, script, category, isBangla),
     });
   }
 
@@ -1541,9 +1690,17 @@ Provide exactly 5 high-CTR titles, an SEO-rich description, 8 relevant hashtags 
     if (!jsonText) {
       return res.status(502).json({ success: false, error: "AI returned empty SEO data." });
     }
-    return res.json({ success: true, seo: JSON.parse(jsonText) });
+    return res.json({ success: true, source: "gemini", seo: JSON.parse(jsonText) });
   } catch (error: any) {
     console.error("SEO generator error:", error);
+    if (canUseOfflineFallback(error)) {
+      return res.json({
+        success: true,
+        source: "offline-fallback",
+        seo: buildOfflineSeo(title, script, category, isBangla),
+        warning: "Gemini quota/service unavailable; generated local SEO suggestions.",
+      });
+    }
     return res.status(error?.status === 429 ? 429 : 500).json({
       success: false,
       error: error?.message || "Failed to generate SEO package.",

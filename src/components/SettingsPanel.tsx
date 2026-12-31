@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Settings,
   Save,
@@ -9,6 +9,10 @@ import {
   Type,
   ShieldCheck,
   SlidersHorizontal,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Trash2,
 } from "lucide-react";
 import {
   AspectRatio,
@@ -33,6 +37,70 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 }) => {
   const [draft, setDraft] = useState<StudioSettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeyConfigured, setApiKeyConfigured] = useState<boolean | null>(null);
+  const [apiKeyBusy, setApiKeyBusy] = useState(false);
+  const [apiKeyError, setApiKeyError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/health")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not check the API connection.");
+        return response.json();
+      })
+      .then((health: { hasApiKey?: boolean }) => {
+        if (active) setApiKeyConfigured(Boolean(health.hasApiKey));
+      })
+      .catch(() => {
+        if (active) setApiKeyError("Could not check the server connection.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const saveApiKey = async () => {
+    setApiKeyBusy(true);
+    setApiKeyError("");
+    try {
+      const response = await fetch("/api/settings/gemini-key", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: apiKeyDraft }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Could not save the API key.");
+      }
+      setApiKeyDraft("");
+      setShowApiKey(false);
+      setApiKeyConfigured(true);
+    } catch (error) {
+      setApiKeyError(error instanceof Error ? error.message : "Could not save the API key.");
+    } finally {
+      setApiKeyBusy(false);
+    }
+  };
+
+  const removeApiKey = async () => {
+    setApiKeyBusy(true);
+    setApiKeyError("");
+    try {
+      const response = await fetch("/api/settings/gemini-key", { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Could not remove the API key.");
+      }
+      setApiKeyConfigured(false);
+      setApiKeyDraft("");
+    } catch (error) {
+      setApiKeyError(error instanceof Error ? error.message : "Could not remove the API key.");
+    } finally {
+      setApiKeyBusy(false);
+    }
+  };
 
   const update = <K extends keyof StudioSettings>(
     key: K,
@@ -84,18 +152,70 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </p>
       </div>
 
-      {/* Connected Services Info (no API key input boxes) */}
-      <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-          <ShieldCheck className="w-4 h-4 shrink-0" />
-          External API Keys &amp; Integrations
+      <div className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-3">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+          <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+          Gemini API Key
         </div>
-        <p className="text-[11px] text-zinc-300/90 leading-relaxed">
-          Gemini, Pixabay, ElevenLabs, or any external API keys are managed
-          privately in <strong>Settings &gt; Secrets</strong> rather than typed
-          into this app UI. The built-in studio runs automatically on your
-          configured server key.
+        <p className="text-[11px] text-zinc-400 leading-relaxed">
+          Paste your Google Gemini API key here. It is sent only to this
+          app&apos;s local server and saved in the private, git-ignored{" "}
+          <code className="text-zinc-300">.env</code> file; it is never stored
+          in browser storage.
         </p>
+        <div className="flex items-center gap-2 text-[10px]">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+          <span className={apiKeyConfigured ? "text-emerald-300" : "text-zinc-400"}>
+            {apiKeyConfigured === null
+              ? "Checking connection…"
+              : apiKeyConfigured
+                ? "Gemini key is configured"
+                : "No Gemini key configured"}
+          </span>
+        </div>
+        <div className="relative">
+          <input
+            type={showApiKey ? "text" : "password"}
+            value={apiKeyDraft}
+            onChange={(event) => setApiKeyDraft(event.target.value)}
+            placeholder="Paste Gemini API key"
+            autoComplete="new-password"
+            spellCheck={false}
+            aria-label="Gemini API key"
+            className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 pr-9 text-xs text-white outline-none focus:border-indigo-500"
+          />
+          <button
+            type="button"
+            onClick={() => setShowApiKey((visible) => !visible)}
+            aria-label={showApiKey ? "Hide API key" : "Show API key"}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+          >
+            {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={saveApiKey}
+            disabled={apiKeyBusy || !apiKeyDraft.trim()}
+            className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer disabled:cursor-not-allowed"
+          >
+            {apiKeyBusy ? "Saving…" : "Save API Key"}
+          </button>
+          {apiKeyConfigured && (
+            <button
+              type="button"
+              onClick={removeApiKey}
+              disabled={apiKeyBusy}
+              className="px-3 py-2 rounded-lg border border-red-500/40 text-red-300 hover:bg-red-500/10 disabled:opacity-50 text-[11px] font-semibold"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        {apiKeyError && (
+          <p role="alert" className="text-[11px] text-red-300">{apiKeyError}</p>
+        )}
       </div>
 
       {/* Brand & Watermark */}

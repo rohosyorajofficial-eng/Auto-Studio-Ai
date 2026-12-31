@@ -30,7 +30,7 @@ export class VideoExporter {
     onProgress: (p: ExportProgress) => void,
     settings?: StudioSettings,
     brandKit?: BrandKit
-  ): Promise<{ blob: Blob; url: string; filename: string }> {
+  ): Promise<{ blob: Blob; url: string; filename: string; warnings: string[] }> {
     this.isExporting = true;
 
     // Preload all scene images first
@@ -162,6 +162,13 @@ export class VideoExporter {
       }
     }
 
+    const narrationWarnings = new Set<number>();
+    sceneAudioUrls.forEach((url, index) => {
+      if (!url && project.scenes[index]?.narration.trim()) {
+        narrationWarnings.add(index + 1);
+      }
+    });
+
     // Start background music (custom uploaded track preferred) with auto-ducking enabled by default
     audioEngine.setDuckingEnabled(project.bgmDucking !== false);
     audioEngine.setMusicVolume(project.musicVolume);
@@ -193,8 +200,6 @@ export class VideoExporter {
       let activeWordIdx = 0;
 
       const audioUrl = sceneAudioUrls[sIdx];
-      const isBanglaScene =
-        project.language === "bn" || containsBangla(scene.narration);
 
       if (audioUrl) {
         // Play neural WAV directly through Web Audio (captured by MediaRecorder!)
@@ -213,38 +218,8 @@ export class VideoExporter {
             }
           )
           .catch(() => {
-            audioEngine.speak(
-              scene.narration,
-              project.voiceName,
-              project.voiceRate,
-              project.voicePitch,
-              undefined,
-              undefined,
-              isBanglaScene ? project.banglaDialect || "bn-BD" : undefined
-            );
+            narrationWarnings.add(sIdx + 1);
           });
-      } else {
-        // Speak narration via browser speech synthesis
-        audioEngine.speak(
-          scene.narration,
-          project.voiceName,
-          project.voiceRate,
-          project.voicePitch,
-          (_charIdx, spokenWord) => {
-            const cleanSpoken = spokenWord
-              .toLowerCase()
-              .replace(/[^\p{L}\p{N}]/gu, "");
-            if (!cleanSpoken) return;
-            const matchIdx = words.findIndex((w) =>
-              w.toLowerCase().includes(cleanSpoken)
-            );
-            if (matchIdx !== -1) {
-              activeWordIdx = matchIdx;
-            }
-          },
-          undefined,
-          isBanglaScene ? project.banglaDialect || "bn-BD" : undefined
-        );
       }
 
       // Frame loop for this scene's duration
@@ -333,7 +308,12 @@ export class VideoExporter {
       status: "Encoding video buffer into container...",
     });
 
-    const finishedPromise = new Promise<{ blob: Blob; url: string; filename: string }>((resolve) => {
+    const finishedPromise = new Promise<{
+      blob: Blob;
+      url: string;
+      filename: string;
+      warnings: string[];
+    }>((resolve) => {
       recorder.onstop = () => {
         const blob = new Blob(recordedChunks, { type: selectedMime });
         const url = URL.createObjectURL(blob);
@@ -352,7 +332,13 @@ export class VideoExporter {
           status: "Export complete! Ready for download.",
         });
 
-        resolve({ blob, url, filename });
+        const warnings =
+          narrationWarnings.size > 0
+            ? [
+                `Narration audio was not included for scene${narrationWarnings.size === 1 ? "" : "s"} ${Array.from(narrationWarnings).join(", ")}. Browser speech is preview-only; attach audio or use a working neural TTS provider to include voice in the export.`,
+              ]
+            : [];
+        resolve({ blob, url, filename, warnings });
       };
     });
 

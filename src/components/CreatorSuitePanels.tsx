@@ -126,12 +126,12 @@ export const ProjectLibraryPanel: React.FC<{
           <button
             onClick={() => {
               onLoadSample();
-              flash("Rohosyoraj sample loaded!");
+              flash("ইসলামী গল্প স্যাম্পল লোড হয়েছে!");
             }}
             className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Load Sample: মেরি সেলেস্ট (Rohosyoraj)
+            Load Islamic Story: ইউসুফ (আ.)—ধৈর্য
           </button>
         )}
         {toast && (

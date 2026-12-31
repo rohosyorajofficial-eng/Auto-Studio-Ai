@@ -255,6 +255,7 @@ export interface RenderState {
   statusMessage: string;
   downloadUrl: string | null;
   videoBlob: Blob | null;
+  warnings?: string[];
 }
 
 export type ExportQuality = "standard" | "high" | "ultra";

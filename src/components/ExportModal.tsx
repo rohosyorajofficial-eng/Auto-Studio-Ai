@@ -150,7 +150,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
 
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              AutoStudio renders the frame sequence, speech audio, and procedural music directly on your device.
+              AutoStudio renders moving scenes, captions, and procedural music on your device. Browser speech is preview-only and is not recorded; attach audio or configure neural TTS to include narration.
             </p>
 
             <button
@@ -197,8 +197,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="space-y-4 py-1">
             <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2.5 text-emerald-400 text-xs font-semibold">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
-              <span>Your automated video is rendered and ready for publishing!</span>
+              <span>Your video is rendered and ready to download.</span>
             </div>
+
+            {renderState.warnings?.map((warning) => (
+              <div
+                key={warning}
+                className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-start gap-2.5 text-amber-200 text-xs"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{warning}</span>
+              </div>
+            ))}
 
             {/* Video preview player */}
             {renderState.downloadUrl && (
