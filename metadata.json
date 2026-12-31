@@ -1,0 +1,6 @@
+{
+  "name": "AutoStudio AI - 100% Free Automated Video Studio",
+  "description": "Zero-cost, fully automated AI video generation suite with autonomous scripting, voiceover, kinetic karaoke captions, procedural visual motion, and browser MP4/WebM export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
