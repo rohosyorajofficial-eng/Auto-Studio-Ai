@@ -40,3 +40,12 @@
 .animate-pulse-glow {
   animation: pulseGlow 4s ease-in-out infinite;
 }
+@media (max-width: 767px), (max-height: 500px) {
+  #root > div { width: 100%; height: 100dvh; overflow-x: hidden; overflow-y: auto; }
+  #root > div > header { position: sticky; top: 0; }
+  #root > div > div:has(> aside) { flex: none; flex-direction: column; overflow: visible; }
+  #root > div > div:has(> aside) > div { order: -1; flex: none; width: 100%; padding: 12px; }
+  #root > div > div > aside { width: 100%; overflow: visible; border-right: 0; }
+  #root > div > div > aside > div:last-child { flex: none; overflow: visible; }
+  input, textarea, select { font-size: 16px !important; }
+}
